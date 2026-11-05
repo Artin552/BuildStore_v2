@@ -9,6 +9,9 @@
 }
 .app-main { flex: 1; }
 
+/* Белая цифра на светло-красном значке читалась плохо: контраст был 2.8 при норме 4.5 */
+.cart-badge { background: #c92a2a; }
+
 /* Кнопки шапки стоят в один ряд, а текст в них не переносится */
 .auth-links { display: flex; align-items: center; gap: 8px; }
 .auth-links a { margin: 0; white-space: nowrap; }

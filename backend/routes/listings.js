@@ -4,6 +4,7 @@ const db = require('../db');
 const authUtils = require('./auth');
 const getUserFromAuthHeader = authUtils.getUserFromAuthHeader;
 const { roleToJwt } = authUtils;
+const { requireNotBlocked } = require('./roles');
 
 // Категории, для которых сертификат/паспорт товара обязателен для организаций (ТЗ 7.2).
 // Уточняется у заказчика (ТЗ 9); по умолчанию — электроинструмент и СИЗ.
@@ -308,26 +309,36 @@ router.delete('/:id', (req, res) => {
 });
 
 // Update a listing (owner only)
-router.put('/:id', async (req, res) => {
-  const user = getUserFromAuthHeader(req);
-  if (!user) return res.status(401).json({ error: 'Unauthorized' });
+router.put('/:id', requireNotBlocked, async (req, res) => {
+  const user = req.currentUser;
 
   const id = req.params.id;
   const { title, category, price, description, imageBase64 } = req.body;
 
-  // Запрашиваем и owner_id, и imagePath
-  db.get('SELECT owner_id, imagePath AS "imagePath" FROM listings WHERE id = ?', [id], async (err, row) => {
+  // Запрашиваем и owner_id, и imagePath, и сертификат (он нужен для проверки категории)
+  db.get('SELECT owner_id, imagePath AS "imagePath", certificatePath AS "certificatePath" FROM listings WHERE id = ?', [id], async (err, row) => {
     if (err) return res.status(500).json({ error: 'DB error' });
     if (!row) return res.status(404).json({ error: 'Not found' });
     if (row.owner_id !== user.id) return res.status(403).json({ error: 'Forbidden' });
+
+    // Те же правила, что при создании объявления: иначе их можно обойти через редактирование
+    if (user.type === 'organization' && user.status !== 'active') {
+      return res.status(403).json({ error: 'Редактирование объявлений доступно только подтверждённым организациям.' });
+    }
 
     const updates = [];
     const params = [];
     let newImagePath = row.imagePath;
 
-    if (title !== undefined) { updates.push('title = ?'); params.push(title); }
+    if (title !== undefined) {
+      if (String(title).trim().length < 2) return res.status(400).json({ error: 'Укажите заголовок объявления' });
+      updates.push('title = ?'); params.push(String(title).trim());
+    }
     if (category !== undefined) {
       if (!CATEGORIES.includes(category)) return res.status(400).json({ error: 'Выберите категорию из списка' });
+      if (user.type === 'organization' && CERT_REQUIRED_CATEGORIES.includes(category) && !row.certificatePath) {
+        return res.status(400).json({ error: `Для организаций сертификат/паспорт товара в категории «${category}» обязателен` });
+      }
       updates.push('category = ?'); params.push(category);
     }
     if (price !== undefined) {

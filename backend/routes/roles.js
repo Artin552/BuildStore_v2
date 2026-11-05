@@ -56,6 +56,23 @@ function requireAdmin(req, res, next) {
   });
 }
 
+// Заблокированный не может совершать действия. Запрет только на вход не спасает:
+// выданный раньше токен действует ещё 7 дней, поэтому статус смотрим в базе при каждом запросе
+function requireNotBlocked(req, res, next) {
+  loadUserRow(req, (err, row) => {
+    if (err) {
+      console.error('DB error in requireNotBlocked:', err);
+      return res.status(500).json({ error: 'Ошибка сервера' });
+    }
+    if (!row) return res.status(401).json({ error: 'Требуется вход в систему' });
+    if (row.status === 'blocked') {
+      return res.status(403).json({ error: 'Ваш аккаунт заблокирован, это действие недоступно' });
+    }
+    req.currentUser = row;
+    next();
+  });
+}
+
 // Запись в журнал аудита (кто, что, когда изменил — ТЗ 6.1)
 function audit(staffUser, action, targetType, targetId, details) {
   db.run(
@@ -69,4 +86,4 @@ function audit(staffUser, action, targetType, targetId, details) {
   );
 }
 
-module.exports = { requireStaff, requireAdmin, audit, loadUserRow };
+module.exports = { requireStaff, requireAdmin, requireNotBlocked, audit, loadUserRow };

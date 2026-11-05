@@ -6,6 +6,7 @@ export const MB = 1024 * 1024;
 export type FileKind = 'pdf' | 'jpg' | 'png' | 'webp';
 
 export function formatFileSize(bytes: number): string {
+  if (bytes < MB) return `${Math.ceil(bytes / 1024)} КБ`; // иначе маленький файл выглядел бы как «0.00 МБ»
   return `${(bytes / MB).toFixed(2)} МБ`;
 }
 
