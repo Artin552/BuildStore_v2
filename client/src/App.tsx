@@ -6,6 +6,7 @@ import ProtectedRoute from './components/ProtectedRoute';
 import AccountPage from './pages/AccountPage';
 import CartPage from './pages/CartPage';
 import CatalogPage from './pages/CatalogPage';
+import ContactsPage from './pages/ContactsPage';
 import ForgotPage from './pages/ForgotPage';
 import HomePage from './pages/HomePage';
 import ListingFormPage from './pages/ListingFormPage';
@@ -13,7 +14,7 @@ import LoginPage from './pages/LoginPage';
 import MyListingsPage from './pages/MyListingsPage';
 import NotFoundPage from './pages/NotFoundPage';
 import OrdersPage from './pages/OrdersPage';
-import PlaceholderPage from './pages/PlaceholderPage';
+import PrivacyPage from './pages/PrivacyPage';
 import ProductPage from './pages/ProductPage';
 import RegisterPage from './pages/RegisterPage';
 import ResetPage from './pages/ResetPage';
@@ -52,8 +53,8 @@ export default function App() {
           <Route path="/reset" element={<ResetPage />} />
         </Route>
 
-        <Route path="/contacts" element={<PlaceholderPage title="Контакты" />} />
-        <Route path="/privacy" element={<PlaceholderPage title="Политика конфиденциальности" />} />
+        <Route path="/contacts" element={<ContactsPage />} />
+        <Route path="/privacy" element={<PrivacyPage />} />
 
         {/* Только для сотрудников: модератор или админ. Раздел «Пользователи» — только админ */}
         <Route element={<ProtectedRoute allow="staff" />}>
