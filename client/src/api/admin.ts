@@ -1,6 +1,7 @@
 // Запросы админ-панели. Права на каждый из них всё равно проверяет сервер.
+
 import { apiFetch, apiFetchBlob, apiFetchList } from './client';
-import type { AdminListing, AdminSummary, AdminUser, Organization, UserRole } from './types';
+import type { AdminListing, AdminSummary, AdminUser, AuditEntry, Organization, UserRole } from './types';
 
 export const ADMIN_PER_PAGE = 20;
 
@@ -69,4 +70,9 @@ export function blockUser(id: number, block: boolean) {
 
 export function setUserRole(id: number, role: UserRole) {
   return apiFetch<{ success: boolean }>(`/admin/users/${id}/role`, { method: 'POST', body: { role } });
+}
+
+// ---------- Журнал ----------
+export function fetchAudit(page: number, signal?: AbortSignal) {
+  return apiFetchList<AuditEntry>(`/admin/audit${toQuery({ page })}`, { signal });
 }
