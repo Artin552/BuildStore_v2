@@ -4,6 +4,7 @@ const db = require('../db');
 const authUtils = require('./auth');
 const getUserFromAuthHeader = authUtils.getUserFromAuthHeader;
 const { roleToJwt } = authUtils;
+const { requireNotBlocked } = require('./roles');
 
 // Категории, для которых сертификат/паспорт товара обязателен для организаций (ТЗ 7.2).
 // Уточняется у заказчика (ТЗ 9); по умолчанию — электроинструмент и СИЗ.
@@ -228,7 +229,7 @@ async function createListing(req, res, seller, title, category, price, descripti
       finalImagePath = filename;
     } catch (err) {
       console.error('Failed to save image', err);
-      return res.status(400).json({ error: 'Invalid image upload' });
+      return res.status(400).json({ error: 'Не удалось загрузить фото. Допустимы JPG, PNG или WEBP размером до 5 МБ.' });
     }
   }
 
@@ -285,42 +286,59 @@ router.delete('/:id', (req, res) => {
     if (err) return res.status(500).json({ error: 'DB error' });
     if (!row) return res.status(404).json({ error: 'Not found' });
     if (row.owner_id !== user.id) return res.status(403).json({ error: 'Forbidden' });
-    // 🔥 Удаляем файл при удалении объявления
-    if (row.imagePath) {
-      const uploadDir = path.join(__dirname, '..', '..', 'uploads');
-      const filePath = path.join(uploadDir, row.imagePath);
-      fs.unlink(filePath, (unlinkErr) => {
-        if (unlinkErr) console.warn('Не удалось удалить файл при удалении объявления:', unlinkErr.message);
-      });
-    }
     db.run('DELETE FROM listings WHERE id = ?', [id], function (err2) {
-      if (err2) return res.status(500).json({ error: 'DB error' });
+      if (err2) {
+        // 23503 — на объявление ссылаются заказы (order_items.listing_id)
+        if (err2.code === '23503') {
+          return res.status(409).json({ error: 'Это объявление уже покупали, поэтому удалить его нельзя: оно нужно для истории заказов.' });
+        }
+        return res.status(500).json({ error: 'Не удалось удалить объявление, попробуйте позже' });
+      }
+      // Файл удаляем только ПОСЛЕ записи в базе: раньше при отказе базы фото пропадало,
+      // а объявление оставалось
+      if (row.imagePath) {
+        const uploadDir = path.join(__dirname, '..', '..', 'uploads');
+        const filePath = path.join(uploadDir, row.imagePath);
+        fs.unlink(filePath, (unlinkErr) => {
+          if (unlinkErr) console.warn('Не удалось удалить файл при удалении объявления:', unlinkErr.message);
+        });
+      }
       res.json({ success: true });
     });
   });
 });
 
 // Update a listing (owner only)
-router.put('/:id', async (req, res) => {
-  const user = getUserFromAuthHeader(req);
-  if (!user) return res.status(401).json({ error: 'Unauthorized' });
+router.put('/:id', requireNotBlocked, async (req, res) => {
+  const user = req.currentUser;
 
   const id = req.params.id;
   const { title, category, price, description, imageBase64 } = req.body;
 
-  // Запрашиваем и owner_id, и imagePath
-  db.get('SELECT owner_id, imagePath AS "imagePath" FROM listings WHERE id = ?', [id], async (err, row) => {
+  // Запрашиваем и owner_id, и imagePath, и сертификат (он нужен для проверки категории)
+  db.get('SELECT owner_id, imagePath AS "imagePath", certificatePath AS "certificatePath" FROM listings WHERE id = ?', [id], async (err, row) => {
     if (err) return res.status(500).json({ error: 'DB error' });
     if (!row) return res.status(404).json({ error: 'Not found' });
     if (row.owner_id !== user.id) return res.status(403).json({ error: 'Forbidden' });
+
+    // Те же правила, что при создании объявления: иначе их можно обойти через редактирование
+    if (user.type === 'organization' && user.status !== 'active') {
+      return res.status(403).json({ error: 'Редактирование объявлений доступно только подтверждённым организациям.' });
+    }
 
     const updates = [];
     const params = [];
     let newImagePath = row.imagePath;
 
-    if (title !== undefined) { updates.push('title = ?'); params.push(title); }
+    if (title !== undefined) {
+      if (String(title).trim().length < 2) return res.status(400).json({ error: 'Укажите заголовок объявления' });
+      updates.push('title = ?'); params.push(String(title).trim());
+    }
     if (category !== undefined) {
       if (!CATEGORIES.includes(category)) return res.status(400).json({ error: 'Выберите категорию из списка' });
+      if (user.type === 'organization' && CERT_REQUIRED_CATEGORIES.includes(category) && !row.certificatePath) {
+        return res.status(400).json({ error: `Для организаций сертификат/паспорт товара в категории «${category}» обязателен` });
+      }
       updates.push('category = ?'); params.push(category);
     }
     if (price !== undefined) {
@@ -365,7 +383,7 @@ router.put('/:id', async (req, res) => {
         params.push(newImagePath);
       } catch (e) {
         console.error('Ошибка загрузки изображения:', e);
-        return res.status(400).json({ error: 'Invalid image upload' });
+        return res.status(400).json({ error: 'Не удалось загрузить фото. Допустимы JPG, PNG или WEBP размером до 5 МБ.' });
       }
     }
 

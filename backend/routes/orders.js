@@ -3,9 +3,10 @@ const router = express.Router();
 const db = require('../db');
 const authUtils = require('./auth');
 const getUserFromAuthHeader = authUtils.getUserFromAuthHeader;
+const { requireNotBlocked } = require('./roles');
 
-// Создать новый заказ (требует авторизации)
-router.post('/', (req, res) => {
+// Создать новый заказ (требует авторизации, заблокированному нельзя)
+router.post('/', requireNotBlocked, (req, res) => {
   const user = getUserFromAuthHeader(req);
   if (!user) return res.status(401).json({ error: 'Unauthorized' });
 
